@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QuantX · 金融终端</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23101216'/%3E%3Ctext x='16' y='22' font-family='monospace' font-size='15' fill='%23FAFBFC' text-anchor='middle'%3EQX%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <svg class="grain" aria-hidden="true">
+    <filter id="qx-grain">
+      <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch"></feTurbulence>
+    </filter>
+    <rect width="100%" height="100%" filter="url(#qx-grain)"></rect>
+  </svg>
+
+  <div class="app-frame">
+    <!-- Global RiskGuard 5% Kill Switch Banner -->
+    <div class="breaker-top hidden" id="breaker-top" role="alert">
+      <span>⛔ RiskGuard 5% 日内熔断已触发 — 已执行 /stopbuy 与 /forceexit all</span>
+      <span class="mono" id="breaker-top-dd">-5.00% / 5.00%</span>
+    </div>
+
+    <div class="gallery-shell">
+      <!-- ==================== LEFT G2 CURATORIAL COLUMN (400px) ==================== -->
+      <aside class="curator" aria-label="核心索引">
+        <div>
+          <div class="cur-top">
+            <span class="mark">QUANTX</span>
+            <span class="mono cur-date">
+              <span class="signal-dot" id="sig-dot"></span>
+              <span id="as-of-date">—</span>
+            </span>
+          </div>
+
+          <!-- Uniform-Height Editorial Prism Plate (Identical height across all 3 views) -->
+          <div class="plate-frame">
+            <div class="plate-inner">
+              <img class="plate-img" src="/static/assets/editorial_prism.jpg" alt="" />
+              <canvas class="plate-shader" id="halide-shader" aria-hidden="true"></canvas>
+            </div>
+          </div>
+
+          <!-- LEFT PANE 1: 4-CURRENCY INDEX (CNY / HKD / USD / USDT) -->
+          <div class="cur-pane on" id="left-portfolio">
+            <div id="cur-hero" class="cur-hero"></div>
+            <div id="cur-index" class="cur-index"></div>
+          </div>
+
+          <!-- LEFT PANE 2: TRADE PLANS (P2) -->
+          <div class="cur-pane" id="left-plans">
+            <div class="plan-tabs" id="plan-status-tabs">
+              <button type="button" class="ptab on" data-status="">全部</button>
+              <button type="button" class="ptab" data-status="PENDING">待审批</button>
+              <button type="button" class="ptab" data-status="ADOPTED">已采纳</button>
+              <button type="button" class="ptab" data-status="REJECTED">已驳回</button>
+            </div>
+            <div class="plan-list" id="plan-list"></div>
+          </div>
+
+          <!-- LEFT PANE 3: QUANT RISKGUARD CONSOLE -->
+          <div class="cur-pane" id="left-quant">
+            <div class="cur-hero">
+              <div class="hero-lbl">日回撤</div>
+              <div class="light-num" id="q-dd-hero">0.00%</div>
+              <div class="hero-meta hidden" id="q-equity-meta"></div>
+            </div>
+
+            <div class="rk-list">
+              <div class="rk-bar-wrap">
+                <div class="rk-line-top">
+                  <span class="mut">熔断阈值</span>
+                  <strong class="mono" id="q-spec-dd">0.00% / 5.00%</strong>
+                </div>
+                <div class="dd-line"><div class="dd-fill" id="q-dd-fill" style="width:0%"></div></div>
+              </div>
+              <div class="rk-row">
+                <span class="mut">Freqtrade</span>
+                <strong class="mono" id="q-ft-status">OFFLINE</strong>
+              </div>
+              <div class="rk-btns">
+                <button type="button" class="ink-btn sm" id="btn-rg-check">巡检</button>
+                <button type="button" class="ink-btn danger sm" id="btn-rg-kill">一键熔断</button>
+                <button type="button" class="ink-btn sm hidden" id="btn-rg-reset">解除</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- LEFT SHARED FOOTER -->
+        <div class="cur-foot" id="foot-rg">
+          <span class="mut">日回撤</span>
+          <strong class="mono" id="foot-rg-val">0.00% / 5.00%</strong>
+        </div>
+      </aside>
+
+      <!-- ==================== RIGHT WORKSPACE (DIRECTION B PRECISION TABLES & CHARTS) ==================== -->
+      <div class="right-stage">
+        <header class="r-head">
+          <nav class="r-nav" role="tablist" aria-label="主视图">
+            <button type="button" class="rn-btn on" data-view="portfolio" title="快捷键 1">持仓资产</button>
+            <button type="button" class="rn-btn" data-view="plans" title="快捷键 2">交易计划</button>
+            <button type="button" class="rn-btn" data-view="quant" title="快捷键 3">量化终端</button>
+          </nav>
+
+          <div class="r-ctrl">
+            <!-- Smooth Left-Right Sliding Theme Switch (Light <-> Soft Graphite) -->
+            <label class="theme-switch" title="切换日间 / 柔和石墨灰夜间模式">
+              <input type="checkbox" id="chk-theme" aria-label="切换夜间模式" />
+              <span class="switch-track">
+                <span class="sw-icon" aria-hidden="true">☀</span>
+                <span class="sw-icon" aria-hidden="true">☾</span>
+                <span class="switch-thumb"></span>
+              </span>
+            </label>
+
+            <button type="button" class="ink-btn fill" id="btn-open-import" title="快捷键 I">导入账单</button>
+          </div>
+        </header>
+
+        <!-- ==================== VIEW 1: PORTFOLIO ==================== -->
+        <section class="view on" id="view-portfolio">
+          <div class="r-sub">
+            <div class="r-sub-left">
+              <h2 class="sec-title" id="pms-title">持仓</h2>
+            </div>
+            <div class="r-sub-right">
+              <input class="search-inp" id="filter-search" type="text" placeholder="搜索..." />
+              <button type="button" class="ink-btn sm" id="btn-toggle-execs">成交流水</button>
+              <button type="button" class="ink-btn sm" id="btn-sync-ft">同步量化</button>
+            </div>
+          </div>
+
+          <!-- Direction B Precision Proportional Asset Allocation Bar -->
+          <div class="alloc-card hidden" id="alloc-card">
+            <div class="alloc-bar" id="alloc-bar"></div>
+            <div class="alloc-legend" id="alloc-legend"></div>
+          </div>
+
+          <!-- Direction B High-Legibility Precision Data Grid (with Inline Platform Dropdown in Header) -->
+          <div class="grid-card">
+            <div class="table-wrap">
+              <table class="dense" id="pms-table">
+                <thead id="tbl-head"></thead>
+                <tbody id="tbl-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== VIEW 2: TRADE PLANS (P2) ==================== -->
+        <section class="view" id="view-plans">
+          <div class="r-sub">
+            <div class="r-sub-left">
+              <h2 class="sec-title">交易计划</h2>
+              <input class="search-inp" id="inp-plan-symbol" type="text" placeholder="指定代码（留空按组合）" style="width:190px" />
+              <button type="button" class="ink-btn fill sm" id="btn-gen-plan">生成计划</button>
+            </div>
+            <div class="r-sub-right">
+              <button type="button" class="ink-btn sm" id="btn-toggle-snapshot">脱敏快照</button>
+            </div>
+          </div>
+          <div class="grid-card panel-pad" id="plan-content"></div>
+        </section>
+
+        <!-- ==================== VIEW 3: QUANT (P1) ==================== -->
+        <section class="view" id="view-quant">
+          <div class="r-sub">
+            <div class="r-sub-left">
+              <h2 class="sec-title">策略评测</h2>
+              <select class="hdr-select mono" id="sel-eval-strategy"></select>
+              <button type="button" class="ink-btn fill sm" id="btn-run-eval">运行评测</button>
+            </div>
+            <div class="r-sub-right">
+              <a class="ink-btn sm" id="link-frequi" href="http://127.0.0.1:8080" target="_blank" rel="noopener noreferrer">FreqUI</a>
+            </div>
+          </div>
+          <div class="grid-card">
+            <div class="table-wrap" id="quant-body"></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== UNIFIED FOLDER IMPORT DRAWER ==================== -->
+  <div class="backdrop hidden" id="drawer-backdrop"></div>
+  <aside class="drawer hidden" id="import-drawer" aria-label="导入账单">
+    <div class="d-head">
+      <strong>导入账单</strong>
+      <button type="button" class="ink-btn sm" id="btn-close-drawer">关闭</button>
+    </div>
+
+    <div class="d-body">
+      <div class="field-group">
+        <label class="field-lbl" for="inp-folder-path">文件夹路径</label>
+        <input id="inp-folder-path" type="text" class="text-inp mono" placeholder="输入本地账单文件夹路径" />
+      </div>
+
+      <div class="field-group">
+        <label class="field-lbl" for="inp-pdf-password">PDF 密码</label>
+        <input id="inp-pdf-password" type="password" class="text-inp" placeholder="留空自动识别" />
+      </div>
+
+      <div class="import-actions">
+        <button type="button" class="ink-btn fill lg" id="btn-import-folder">一键导入</button>
+        <label class="ink-btn lg" for="inp-folder-picker" style="cursor:pointer;justify-content:center">
+          <input id="inp-folder-picker" type="file" webkitdirectory directory multiple class="sr-only" />
+          选择本地文件夹
+        </label>
+      </div>
+
+      <pre id="import-log" class="log-box hidden"></pre>
+    </div>
+  </aside>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+services:
+  freqtrade:
+    image: freqtradeorg/freqtrade:stable
+    container_name: quantx-freqtrade
+    restart: unless-stopped
+    volumes:
+      - ./user_data:/freqtrade/user_data
+      - ./config.json:/freqtrade/config.json:ro
+      - ../modules/quant/base_strategy.py:/freqtrade/user_data/strategies/quantx_base_strategy.py:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+    command: >
+      trade
+      --logfile /freqtrade/user_data/logs/freqtrade.log
+      --db-url sqlite:////freqtrade/user_data/tradesv3.dryrun.sqlite
+      --config /freqtrade/config.json
+      --strategy QuantXDemoMomentum5m
