@@ -221,3 +221,17 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# QuantX sensitive financial data & local runtime artifacts
+.env.*
+!.env.example
+data/
+*.db
+*.sqlite
+*.sqlite3
+*.csv
+*.pdf
+*.xlsx
+*.key
+freqtrade_data/config.json
+freqtrade_data/user_data/data/
