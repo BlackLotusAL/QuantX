@@ -41,6 +41,26 @@ CREATE TABLE IF NOT EXISTS quant_risk_state (
     triggered_at TEXT,
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS quant_strategy_registry (
+    strategy_name TEXT PRIMARY KEY,
+    source TEXT NOT NULL DEFAULT 'TradingView',
+    alpha_family TEXT NOT NULL DEFAULT 'Unknown',
+    timeframe TEXT NOT NULL DEFAULT '5m',
+    hypothesis TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'CANDIDATE',
+    dryrun_started_at TEXT,
+    dryrun_target_days INTEGER NOT NULL DEFAULT 30,
+    best_oos_sharpe REAL,
+    best_dsr_prob REAL,
+    best_oos_max_dd REAL,
+    best_oos_trades INTEGER,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_quant_registry_status ON quant_strategy_registry(status, best_dsr_prob DESC);
 """
 
 
@@ -215,3 +235,167 @@ class SQLiteQuantRepo:
             if cur.rowcount == 0:
                 return None
         return self.get_risk_state(d)
+
+    def total_eval_trials(self) -> int:
+        """Total evaluation trials across ALL candidate strategies (multiple-testing denominator N)."""
+        with self._conn() as conn:
+            row = conn.execute("SELECT COUNT(*) FROM quant_eval_runs").fetchone()
+            return int(row[0]) if row else 0
+
+    def upsert_strategy_registry(
+        self,
+        strategy_name: str,
+        source: str = "TradingView",
+        alpha_family: str = "Unknown",
+        timeframe: str = "5m",
+        hypothesis: str = "",
+        status: Optional[str] = None,
+        best_oos_sharpe: Optional[float] = None,
+        best_dsr_prob: Optional[float] = None,
+        best_oos_max_dd: Optional[float] = None,
+        best_oos_trades: Optional[int] = None,
+        notes: Optional[str] = None,
+        dryrun_target_days: int = 30,
+    ) -> dict[str, Any]:
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with self._conn() as conn:
+            existing = conn.execute(
+                "SELECT * FROM quant_strategy_registry WHERE strategy_name = ?",
+                (strategy_name,),
+            ).fetchone()
+            if existing is None:
+                conn.execute(
+                    """
+                    INSERT INTO quant_strategy_registry (
+                        strategy_name, source, alpha_family, timeframe, hypothesis, status,
+                        dryrun_target_days, best_oos_sharpe, best_dsr_prob, best_oos_max_dd,
+                        best_oos_trades, notes, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        strategy_name,
+                        source,
+                        alpha_family,
+                        timeframe,
+                        hypothesis,
+                        status or "CANDIDATE",
+                        dryrun_target_days,
+                        best_oos_sharpe,
+                        best_dsr_prob,
+                        best_oos_max_dd,
+                        best_oos_trades,
+                        notes or "",
+                        now,
+                        now,
+                    ),
+                )
+            else:
+                # Preserve DRY_RUN / LIVE status unless explicitly overwritten
+                cur_status = existing["status"]
+                new_status = status if status is not None else cur_status
+                if cur_status in ("DRY_RUN", "LIVE") and status in ("CANDIDATE", "SCREENED_PASS", "REJECTED"):
+                    new_status = cur_status
+                conn.execute(
+                    """
+                    UPDATE quant_strategy_registry
+                    SET source = ?, alpha_family = ?, timeframe = ?, hypothesis = ?,
+                        status = ?,
+                        best_oos_sharpe = COALESCE(?, best_oos_sharpe),
+                        best_dsr_prob = COALESCE(?, best_dsr_prob),
+                        best_oos_max_dd = COALESCE(?, best_oos_max_dd),
+                        best_oos_trades = COALESCE(?, best_oos_trades),
+                        notes = COALESCE(?, notes),
+                        updated_at = ?
+                    WHERE strategy_name = ?
+                    """,
+                    (
+                        source or existing["source"],
+                        alpha_family or existing["alpha_family"],
+                        timeframe or existing["timeframe"],
+                        hypothesis or existing["hypothesis"],
+                        new_status,
+                        best_oos_sharpe,
+                        best_dsr_prob,
+                        best_oos_max_dd,
+                        best_oos_trades,
+                        notes,
+                        now,
+                        strategy_name,
+                    ),
+                )
+        return self.get_strategy_registry_item(strategy_name) or {}
+
+    def get_strategy_registry_item(self, strategy_name: str) -> Optional[dict[str, Any]]:
+        with self._conn() as conn:
+            r = conn.execute(
+                "SELECT * FROM quant_strategy_registry WHERE strategy_name = ?",
+                (strategy_name,),
+            ).fetchone()
+        return dict(r) if r else None
+
+    def list_strategy_registry(
+        self,
+        status: Optional[str] = None,
+        alpha_family: Optional[str] = None,
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if status:
+            clauses.append("status = ?")
+            params.append(status)
+        if alpha_family:
+            clauses.append("alpha_family = ?")
+            params.append(alpha_family)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(limit)
+        with self._conn() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT * FROM quant_strategy_registry
+                {where}
+                ORDER BY COALESCE(best_dsr_prob, -1) DESC, COALESCE(best_oos_sharpe, -999) DESC, strategy_name ASC
+                LIMIT ?
+                """,
+                params,
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def promote_strategy_to_dryrun(
+        self,
+        strategy_name: str,
+        target_days: int = 30,
+        notes: Optional[str] = None,
+    ) -> Optional[dict[str, Any]]:
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with self._conn() as conn:
+            cur = conn.execute(
+                """
+                UPDATE quant_strategy_registry
+                SET status = 'DRY_RUN',
+                    dryrun_started_at = COALESCE(dryrun_started_at, ?),
+                    dryrun_target_days = ?,
+                    notes = COALESCE(?, notes),
+                    updated_at = ?
+                WHERE strategy_name = ?
+                """,
+                (now, target_days, notes, now, strategy_name),
+            )
+            if cur.rowcount == 0:
+                return None
+        return self.get_strategy_registry_item(strategy_name)
+
+    def get_screening_leaderboard(self, limit: int = 25) -> dict[str, Any]:
+        total_trials = self.total_eval_trials()
+        items = self.list_strategy_registry(limit=limit)
+        by_status: dict[str, int] = {}
+        for it in items:
+            st = it["status"]
+            by_status[st] = by_status.get(st, 0) + 1
+        return {
+            "global_trial_count": total_trials,
+            "registered_count": len(items),
+            "status_counts": by_status,
+            "strategies": items,
+        }
+

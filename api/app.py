@@ -52,8 +52,22 @@ class FreqtradeSyncRequest(BaseModel):
 class QuantEvalRequest(BaseModel):
     strategy_name: str
     timerange: Optional[str] = None
-    oos_metrics: Optional[dict[str, float | int]] = None
+    oos_metrics: Optional[dict[str, object]] = None
     run_freqtrade_cli: bool = True
+    strict_overfit_check: bool = False
+    global_trials_override: Optional[int] = None
+
+
+class QuantScreenRequest(BaseModel):
+    candidates_only: bool = True
+    timerange: Optional[str] = None
+    run_freqtrade_cli: bool = True
+    strict_overfit_check: bool = False
+
+
+class QuantPromoteRequest(BaseModel):
+    target_days: int = 30
+    notes: str = ""
 
 
 class RiskCheckRequest(BaseModel):
@@ -455,11 +469,50 @@ def create_app(
                 oos_metrics=body.oos_metrics,
                 timerange=body.timerange,
                 run_freqtrade_cli=body.run_freqtrade_cli,
+                global_trials_override=body.global_trials_override,
+                strict_overfit_check=body.strict_overfit_check,
             )
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc))
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.get("/api/quant/registry")
+    def quant_registry(
+        status: Optional[str] = Query(default=None),
+        alpha_family: Optional[str] = Query(default=None),
+        sync_disk: bool = Query(default=True),
+        limit: int = Query(default=100, ge=1, le=500),
+    ):
+        if sync_disk:
+            evaluator.sync_registry_from_disk(candidates_only=False)
+        items = quant_repo.list_strategy_registry(status=status or None, alpha_family=alpha_family or None, limit=limit)
+        return {
+            "global_trial_count": quant_repo.total_eval_trials(),
+            "count": len(items),
+            "strategies": items,
+        }
+
+    @app.post("/api/quant/screen")
+    def quant_batch_screen(body: QuantScreenRequest):
+        return evaluator.evaluate_batch(
+            candidates_only=body.candidates_only,
+            timerange=body.timerange,
+            run_freqtrade_cli=body.run_freqtrade_cli,
+            strict_overfit_check=body.strict_overfit_check,
+        )
+
+    @app.post("/api/quant/registry/{strategy_name}/promote-dryrun")
+    def quant_promote_dryrun(strategy_name: str, body: QuantPromoteRequest):
+        evaluator.sync_registry_from_disk(candidates_only=False)
+        updated = quant_repo.promote_strategy_to_dryrun(
+            strategy_name=strategy_name,
+            target_days=body.target_days,
+            notes=body.notes or None,
+        )
+        if updated is None:
+            raise HTTPException(status_code=404, detail=f"Strategy not found in registry: {strategy_name}")
+        return updated
 
     @app.post("/api/quant/risk/check")
     def quant_risk_check(body: RiskCheckRequest):

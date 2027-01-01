@@ -1,0 +1,72 @@
+# QuantX Module 3 Cloud Stack (GCP GCE Tokyo / Non-US Region)
+# Security: Ports are bound strictly to 127.0.0.1 on the VM.
+# Access remotely via IAP SSH tunnel:
+#   gcloud compute ssh quantx-freqtrade-vm --zone=asia-northeast1-b --tunnel-through-iap \
+#     -- -L 8080:127.0.0.1:8080 -L 8000:127.0.0.1:8000
+
+services:
+  freqtrade:
+    image: freqtradeorg/freqtrade:stable
+    container_name: quantx-freqtrade-dryrun
+    restart: unless-stopped
+    volumes:
+      - ../../freqtrade_data/user_data:/freqtrade/user_data
+      - ../../freqtrade_data/config.json:/freqtrade/config.json:ro
+      - ../../modules/quant/base_strategy.py:/freqtrade/user_data/strategies/quantx_base_strategy.py:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+    command: >
+      trade
+      --logfile /freqtrade/user_data/logs/freqtrade.log
+      --db-url sqlite:////freqtrade/user_data/tradesv3.dryrun.sqlite
+      --config /freqtrade/config.json
+      --strategy-path /freqtrade/user_data/strategies/candidates
+      --strategy ${FREQTRADE_STRATEGY:-TVSupertrendAdx15m}
+
+  freqtrade-research:
+    image: freqtradeorg/freqtrade:stable
+    container_name: quantx-freqtrade-research
+    profiles: ["research"]
+    volumes:
+      - ../../freqtrade_data/user_data:/freqtrade/user_data
+      - ../../freqtrade_data/config.json:/freqtrade/config.json:ro
+      - ../../modules/quant/base_strategy.py:/freqtrade/user_data/strategies/quantx_base_strategy.py:ro
+    entrypoint: ["freqtrade"]
+
+  quantx-web:
+    build:
+      context: ../..
+      dockerfile: deploy/gcp/Dockerfile.quantx
+    container_name: quantx-web
+    restart: unless-stopped
+    depends_on:
+      - freqtrade
+    env_file:
+      - ../../.env
+    environment:
+      QUANTX_DB_PATH: /app/data/quantx.db
+      QUANTX_FREQTRADE_URL: http://freqtrade:8080
+    volumes:
+      - ../../data:/app/data
+      - ../../freqtrade_data:/app/freqtrade_data
+    ports:
+      - "127.0.0.1:8000:8000"
+    command: ["quantx", "serve", "--host", "0.0.0.0", "--port", "8000"]
+
+  quantx-riskguard:
+    build:
+      context: ../..
+      dockerfile: deploy/gcp/Dockerfile.quantx
+    container_name: quantx-riskguard
+    restart: unless-stopped
+    depends_on:
+      - freqtrade
+    env_file:
+      - ../../.env
+    environment:
+      QUANTX_DB_PATH: /app/data/quantx.db
+      QUANTX_FREQTRADE_URL: http://freqtrade:8080
+    volumes:
+      - ../../data:/app/data
+      - ../../freqtrade_data:/app/freqtrade_data
+    command: ["quantx", "riskguard", "--interval", "5"]
